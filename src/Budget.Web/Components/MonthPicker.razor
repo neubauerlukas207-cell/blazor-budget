@@ -1,0 +1,18 @@
+@using Budget.Web.Services
+@inject BudgetState State
+
+<div class="month-picker">
+    <button type="button" class="icon-button" aria-label="Předchozí měsíc" @onclick="() => Shift(-1)">‹</button>
+    <span class="month-name" aria-live="polite">@Format.Month(State.SelectedMonth)</span>
+    <button type="button" class="icon-button" aria-label="Následující měsíc" @onclick="() => Shift(1)">›</button>
+    @if (State.SelectedMonth != Budget.Core.Model.YearMonth.From(State.Today))
+    {
+        <button type="button" class="link-button" @onclick="Reset">dnes</button>
+    }
+</div>
+
+@code {
+    private void Shift(int months) => State.SelectedMonth = State.SelectedMonth.AddMonths(months);
+
+    private void Reset() => State.SelectedMonth = Budget.Core.Model.YearMonth.From(State.Today);
+}

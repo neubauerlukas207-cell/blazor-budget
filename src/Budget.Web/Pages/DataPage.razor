@@ -1,0 +1,114 @@
+@page "/data"
+@using Budget.Core.Csv
+@inherits StateComponent
+@inject FileDownloader Downloader
+
+<PageTitle>Import a export · Rozpočet</PageTitle>
+
+<header class="page-head">
+    <h1>Import a export</h1>
+</header>
+
+<div class="grid-2">
+    <section class="card">
+        <h2>Export do CSV</h2>
+        <p class="hint">Všechny transakce ve formátu pro český Excel: středník jako oddělovač, datum <code>dd.MM.yyyy</code>, desetinná čárka, výdaje záporně.</p>
+        <button type="button" class="primary" @onclick="ExportAsync">Stáhnout CSV (@Book.Transactions.Count transakcí)</button>
+    </section>
+
+    <section class="card">
+        <h2>Import z CSV</h2>
+        <p class="hint">Povinné sloupce <code>Datum</code> a <code>Částka</code>, volitelně <code>Typ</code>, <code>Kategorie</code>, <code>Poznámka</code>. Oddělovač středník i čárka, pole v uvozovkách.</p>
+        <InputFile OnChange="LoadFileAsync" accept=".csv,text/csv" id="csv-file" />
+        @if (loadError is not null)
+        {
+            <p class="form-error" role="alert">@loadError</p>
+        }
+        @if (preview is not null)
+        {
+            <div class="import-preview" data-testid="import-preview">
+                <p><strong>@preview.Transactions.Count</strong> transakcí připraveno k importu@(preview.NewCategories.Count > 0 ? $", nové kategorie: {string.Join(", ", preview.NewCategories)}" : "").</p>
+                @if (preview.Errors.Count > 0)
+                {
+                    <p class="form-error">Přeskočené řádky (@preview.Errors.Count):</p>
+                    <ul class="import-errors">
+                        @foreach (var e in preview.Errors.Take(20))
+                        {
+                            <li>řádek @e.Line: @e.Message</li>
+                        }
+                    </ul>
+                }
+                <button type="button" class="primary" disabled="@(preview.Transactions.Count == 0)" @onclick="ImportAsync">Importovat</button>
+                <button type="button" @onclick="() => preview = null">Zrušit</button>
+            </div>
+        }
+        @if (message is not null)
+        {
+            <p class="success" role="status">@message</p>
+        }
+    </section>
+</div>
+
+<section class="card">
+    <h2>Data v prohlížeči</h2>
+    <p class="hint">Vše je uložené jen v localStorage tohoto prohlížeče.</p>
+    <div class="form-actions">
+        <button type="button" @onclick="ResetAsync">Načíst ukázková data</button>
+        <button type="button" class="danger" @onclick="ClearAsync">Smazat transakce a plány</button>
+    </div>
+</section>
+
+@code {
+    private const long MaxFileSize = 2 * 1024 * 1024;
+    private ImportResult? preview;
+    private string? loadError;
+    private string? message;
+
+    private async Task ExportAsync()
+    {
+        var csv = TransactionCsv.Export(Book);
+        await Downloader.DownloadAsync($"rozpocet-{State.Today:yyyy-MM-dd}.csv", csv, "text/csv;charset=utf-8");
+    }
+
+    private async Task LoadFileAsync(InputFileChangeEventArgs e)
+    {
+        loadError = null;
+        message = null;
+        preview = null;
+        if (e.File.Size > MaxFileSize)
+        {
+            loadError = "Soubor je větší než 2 MB.";
+            return;
+        }
+
+        using var reader = new StreamReader(e.File.OpenReadStream(MaxFileSize));
+        var text = await reader.ReadToEndAsync();
+        preview = TransactionCsv.Import(text, Book);
+    }
+
+    private async Task ImportAsync()
+    {
+        if (preview is null)
+        {
+            return;
+        }
+
+        var result = preview;
+        var count = 0;
+        await State.UpdateAsync(b => count = TransactionCsv.Apply(result, b, _ => DemoData.Palette[b.Categories.Count % DemoData.Palette.Length]));
+        preview = null;
+        message = $"Importováno {count} transakcí.";
+    }
+
+    private async Task ResetAsync()
+    {
+        await State.ResetToDemoAsync();
+        message = "Načtena ukázková data.";
+    }
+
+    private async Task ClearAsync()
+    {
+        await State.ClearAsync();
+        message = "Transakce, rozpočty a opakované platby jsou smazané, kategorie zůstaly.";
+    }
+}

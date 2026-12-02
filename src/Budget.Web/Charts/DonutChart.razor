@@ -1,0 +1,59 @@
+@using Budget.Web.Services
+
+<figure class="donut">
+    @if (segments.Count == 0)
+    {
+        <p class="empty">@EmptyText</p>
+    }
+    else
+    {
+        <svg viewBox="0 0 @Size @Size" role="img" aria-label="@Title">
+            <title>@Title</title>
+            @foreach (var s in segments)
+            {
+                <path d="@s.Path" fill="@s.Slice.Color" class="segment">
+                    <title>@s.Slice.Label: @Format.Money(s.Slice.Value) (@Format.Percent((decimal)s.Fraction))</title>
+                </path>
+            }
+            <text x="@ChartGeometry.F(Size / 2.0)" y="@ChartGeometry.F(Size / 2.0 - 4)" class="donut-label">celkem</text>
+            <text x="@ChartGeometry.F(Size / 2.0)" y="@ChartGeometry.F(Size / 2.0 + 16)" class="donut-total">@Format.MoneyRounded(total)</text>
+        </svg>
+        <figcaption>
+            <ul class="legend">
+                @foreach (var s in segments)
+                {
+                    <li>
+                        <span class="swatch" style="background:@s.Slice.Color"></span>
+                        <span class="legend-name">@s.Slice.Label</span>
+                        <span class="legend-value">@Format.MoneyRounded(s.Slice.Value)</span>
+                        <span class="legend-pct">@Format.Percent((decimal)s.Fraction)</span>
+                    </li>
+                }
+            </ul>
+        </figcaption>
+    }
+</figure>
+
+@code {
+    private IReadOnlyList<DonutSegment> segments = [];
+    private decimal total;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ChartSlice> Slices { get; set; } = [];
+
+    [Parameter]
+    public string Title { get; set; } = "Graf";
+
+    [Parameter]
+    public string EmptyText { get; set; } = "Žádná data";
+
+    [Parameter]
+    public int Size { get; set; } = 220;
+
+    protected override void OnParametersSet()
+    {
+        var outer = Size / 2.0 - 4;
+        segments = ChartGeometry.Donut(Slices, Size / 2.0, Size / 2.0, outer, outer * 0.62);
+        total = Slices.Where(s => s.Value > 0).Sum(s => s.Value);
+    }
+}

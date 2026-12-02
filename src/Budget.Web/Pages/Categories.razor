@@ -1,0 +1,85 @@
+@page "/kategorie"
+@inherits StateComponent
+
+<PageTitle>Kategorie · Rozpočet</PageTitle>
+
+<header class="page-head">
+    <h1>Kategorie</h1>
+</header>
+
+<div class="grid-2">
+    @foreach (var kind in new[] { EntryKind.Expense, EntryKind.Income })
+    {
+        <section class="card">
+            <h2>@(kind == EntryKind.Expense ? "Výdaje" : "Příjmy")</h2>
+            <ul class="category-list">
+                @foreach (var c in Book.Categories.Where(c => c.Kind == kind).OrderBy(c => c.Name, StringComparer.CurrentCulture))
+                {
+                    var used = Book.IsCategoryUsed(c.Id);
+                    <li>
+                        <span class="swatch" style="background:@c.Color"></span>
+                        <span class="grow">@c.Name</span>
+                        <span class="muted">@Book.Transactions.Count(t => t.CategoryId == c.Id) transakcí</span>
+                        <button type="button" class="link-button danger" disabled="@used" aria-label="Smazat kategorii @c.Name"
+                                title="@(used ? "Kategorii používají transakce" : "Smazat")" @onclick="() => DeleteAsync(c.Id)">smazat</button>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+</div>
+
+<section class="card">
+    <h2>Nová kategorie</h2>
+    <form class="form-grid" @onsubmit="AddAsync" @onsubmit:preventDefault>
+        <label>Název <input id="cat-name" @bind="name" maxlength="40" /></label>
+        <label>
+            Typ
+            <select @bind="kind">
+                <option value="@EntryKind.Expense">Výdaj</option>
+                <option value="@EntryKind.Income">Příjem</option>
+            </select>
+        </label>
+        <label>Barva <input type="color" @bind="color" /></label>
+        <div class="form-actions"><button type="submit" class="primary">Přidat</button></div>
+        @if (error is not null)
+        {
+            <p class="form-error" role="alert">@error</p>
+        }
+    </form>
+</section>
+
+@code {
+    private string name = "";
+    private EntryKind kind = EntryKind.Expense;
+    private string color = DemoData.Palette[0];
+    private string? error;
+
+    private async Task AddAsync()
+    {
+        error = null;
+        try
+        {
+            await State.UpdateAsync(b => b.AddCategory(name, color, kind));
+            name = "";
+            color = DemoData.Palette[Book.Categories.Count % DemoData.Palette.Length];
+        }
+        catch (BudgetValidationException e)
+        {
+            error = e.Message;
+        }
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        error = null;
+        try
+        {
+            await State.UpdateAsync(b => b.RemoveCategory(id));
+        }
+        catch (BudgetValidationException e)
+        {
+            error = e.Message;
+        }
+    }
+}

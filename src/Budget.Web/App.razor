@@ -1,0 +1,13 @@
+<Router AppAssembly="@typeof(App).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)" />
+        <FocusOnNavigate RouteData="@routeData" Selector="h1" />
+    </Found>
+    <NotFound>
+        <PageTitle>Stránka nenalezena · Rozpočet</PageTitle>
+        <LayoutView Layout="@typeof(MainLayout)">
+            <h1>Stránka nenalezena</h1>
+            <p role="alert">Na této adrese nic není. <a href="">Zpět na přehled</a></p>
+        </LayoutView>
+    </NotFound>
+</Router>

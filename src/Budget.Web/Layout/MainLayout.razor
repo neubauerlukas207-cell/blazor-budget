@@ -1,0 +1,38 @@
+@inherits LayoutComponentBase
+@inject BudgetState State
+
+<div class="shell">
+    <aside class="sidebar">
+        <a class="brand" href="">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#4f46e5" /><path d="M8 22V14M14 22V9M20 22v-6M26 22V12" stroke="#fff" stroke-width="3" stroke-linecap="round" /></svg>
+            <span>Rozpočet</span>
+        </a>
+        <nav aria-label="Hlavní navigace">
+            <NavLink href="" Match="NavLinkMatch.All">Přehled</NavLink>
+            <NavLink href="transakce">Transakce</NavLink>
+            <NavLink href="rozpocty">Rozpočty</NavLink>
+            <NavLink href="opakovane">Opakované platby</NavLink>
+            <NavLink href="kategorie">Kategorie</NavLink>
+            <NavLink href="data">Import a export</NavLink>
+        </nav>
+        <p class="sidebar-note">Data zůstávají jen ve vašem prohlížeči (localStorage).</p>
+    </aside>
+    <main class="content">
+        @if (!State.IsLoaded)
+        {
+            <p class="loading-text">Načítám data…</p>
+        }
+        else
+        {
+            @if (State.RecoveredFromCorruption)
+            {
+                <div class="alert warning" role="alert">Uložená data byla poškozená, proto se načetla ukázková data.</div>
+            }
+            @Body
+        }
+    </main>
+</div>
+
+@code {
+    protected override Task OnInitializedAsync() => State.InitializeAsync();
+}

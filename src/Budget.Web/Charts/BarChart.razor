@@ -1,0 +1,74 @@
+@using Budget.Web.Services
+
+<figure class="bar-chart">
+    <svg viewBox="0 0 @Width @Height" role="img" aria-label="@Title">
+        <title>@Title</title>
+        @foreach (var tick in ticks)
+        {
+            var y = Y(tick);
+            <g class="tick">
+                <line x1="@ChartGeometry.F(Left)" x2="@ChartGeometry.F(Width - 8)" y1="@ChartGeometry.F(y)" y2="@ChartGeometry.F(y)" class="grid" />
+                <text x="@ChartGeometry.F(Left - 8)" y="@ChartGeometry.F(y + 4)" class="axis-y">@Format.MoneyRounded((decimal)tick)</text>
+            </g>
+        }
+        @for (var g = 0; g < Groups.Count; g++)
+        {
+            var group = Groups[g];
+            var groupX = Left + g * GroupWidth;
+            <g class="group">
+            <text x="@ChartGeometry.F(groupX + GroupWidth / 2)" y="@ChartGeometry.F(Height - 8)" class="axis-x">@group.Label</text>
+            @for (var i = 0; i < group.Values.Count; i++)
+            {
+                var value = (double)Math.Max(0, group.Values[i]);
+                var x = groupX + GroupWidth * 0.15 + i * BarWidth(group);
+                var y = Y(value);
+                <rect class="bar" x="@ChartGeometry.F(x)" y="@ChartGeometry.F(y)" width="@ChartGeometry.F(BarWidth(group) - 3)"
+                      height="@ChartGeometry.F(Bottom - y)" rx="3" fill="@Colors[i % Colors.Count]">
+                    <title>@group.Label – @SeriesName(i): @Format.Money(group.Values[i])</title>
+                </rect>
+            }
+            </g>
+        }
+    </svg>
+    <figcaption class="legend inline">
+        @for (var i = 0; i < SeriesNames.Count; i++)
+        {
+            <span><span class="swatch" style="background:@Colors[i % Colors.Count]"></span>@SeriesNames[i]</span>
+        }
+    </figcaption>
+</figure>
+
+@code {
+    private const double Width = 560;
+    private const double Height = 240;
+    private const double Left = 78;
+    private const double Top = 12;
+    private const double Bottom = Height - 28;
+    private IReadOnlyList<double> ticks = [0, 1];
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<BarGroup> Groups { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<string> SeriesNames { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<string> Colors { get; set; } = ["#22c55e", "#ef4444"];
+
+    [Parameter]
+    public string Title { get; set; } = "Graf";
+
+    private string SeriesName(int i) => i < SeriesNames.Count ? SeriesNames[i] : $"Řada {i + 1}";
+
+    private double GroupWidth => (Width - Left - 8) / Math.Max(1, Groups.Count);
+
+    private double BarWidth(BarGroup group) => GroupWidth * 0.7 / Math.Max(1, group.Values.Count);
+
+    private double Y(double value) => Bottom - (value / ticks[^1] * (Bottom - Top));
+
+    protected override void OnParametersSet()
+    {
+        var max = Groups.SelectMany(g => g.Values).DefaultIfEmpty(0).Max();
+        ticks = ChartGeometry.NiceTicks((double)max, 4);
+    }
+}

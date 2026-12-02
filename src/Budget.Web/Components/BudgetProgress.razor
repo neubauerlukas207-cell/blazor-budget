@@ -1,0 +1,54 @@
+@using Budget.Core
+@using Budget.Web.Services
+
+<div class="budget @CssClass" data-category="@Usage.Category.Name">
+    <div class="budget-head">
+        <span class="swatch" style="background:@Usage.Category.Color"></span>
+        <strong>@Usage.Category.Name</strong>
+        <span class="budget-amounts">@Format.MoneyRounded(Usage.Spent) z @Format.MoneyRounded(Usage.Limit)</span>
+    </div>
+    <div class="bar-track" role="progressbar" aria-label="Čerpání rozpočtu @Usage.Category.Name"
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Percent">
+        <div class="bar-fill" style="width:@(Math.Min(100, Percent))%"></div>
+        @if (Usage.Planned > 0 && Percent < 100)
+        {
+            <div class="bar-planned" style="left:@(Percent)%;width:@(PlannedPercent)%"></div>
+        }
+    </div>
+    <div class="budget-foot">
+        @switch (Usage.Status)
+        {
+            case BudgetStatus.Exceeded:
+                <span class="status">Překročeno o @Format.Money(-Usage.Remaining)</span>
+                break;
+            case BudgetStatus.Warning:
+                <span class="status">Vyčerpáno @Format.Percent(Usage.Ratio), zbývá @Format.Money(Usage.Remaining)</span>
+                break;
+            default:
+                <span class="status">Zbývá @Format.Money(Usage.Remaining)</span>
+                break;
+        }
+        @if (Usage.Planned > 0)
+        {
+            <span class="planned @(Usage.ProjectedStatus == BudgetStatus.Exceeded && Usage.Status != BudgetStatus.Exceeded ? "risk" : "")">
+                + plánováno @Format.MoneyRounded(Usage.Planned)
+            </span>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public BudgetUsage Usage { get; set; } = default!;
+
+    private int Percent => Usage.Limit == 0 ? 100 : (int)Math.Round(Math.Min(999m, Usage.Spent / Usage.Limit * 100));
+
+    private int PlannedPercent => (int)Math.Round(Math.Min(100 - Percent, Usage.Planned / Usage.Limit * 100));
+
+    private string CssClass => Usage.Status switch
+    {
+        BudgetStatus.Exceeded => "exceeded",
+        BudgetStatus.Warning => "warning",
+        _ => "ok",
+    };
+}

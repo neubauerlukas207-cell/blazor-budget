@@ -1,0 +1,93 @@
+@page "/rozpocty"
+@inherits StateComponent
+
+<PageTitle>Rozpočty · Rozpočet</PageTitle>
+
+<header class="page-head">
+    <h1>Měsíční rozpočty</h1>
+    <MonthPicker />
+</header>
+
+<section class="card">
+    <p class="hint">Limit platí pro každý měsíc. Od @Format.Percent(BudgetCalculator.WarningThreshold) čerpání se na přehledu ukáže upozornění, po překročení varování. Prázdné pole rozpočet zruší.</p>
+    @if (error is not null)
+    {
+        <p class="form-error" role="alert">@error</p>
+    }
+    <table class="table budgets">
+        <thead>
+            <tr><th>Kategorie</th><th>Měsíční limit (Kč)</th><th class="num">Utraceno</th><th>Stav</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var c in Book.Categories.Where(c => c.Kind == EntryKind.Expense).OrderBy(c => c.Name, StringComparer.CurrentCulture))
+            {
+                var usage = usages.FirstOrDefault(u => u.Category.Id == c.Id);
+                var spent = Book.InMonth(State.SelectedMonth).Where(t => t.CategoryId == c.Id).Sum(t => t.Amount);
+                <tr>
+                    <td><span class="swatch" style="background:@c.Color"></span>@c.Name</td>
+                    <td>
+                        <input class="limit-input" inputmode="decimal" aria-label="Limit pro @c.Name"
+                               value="@(Book.GetBudget(c.Id)?.ToString("0.##", Format.Czech))"
+                               @onchange="e => SetLimitAsync(c, e.Value?.ToString())" />
+                    </td>
+                    <td class="num">@Format.Money(spent)</td>
+                    <td>
+                        @if (usage is null)
+                        {
+                            <span class="muted">bez limitu</span>
+                        }
+                        else
+                        {
+                            <span class="badge @usage.Status.ToString().ToLowerInvariant()">
+                                @(usage.Status switch
+                                {
+                                    BudgetStatus.Exceeded => "překročeno",
+                                    BudgetStatus.Warning => "blízko limitu",
+                                    _ => "v pořádku",
+                                }) · @Format.Percent(usage.Ratio)
+                            </span>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</section>
+
+@code {
+    private IReadOnlyList<BudgetUsage> usages = [];
+    private string? error;
+
+    protected override bool ShouldRender()
+    {
+        usages = BudgetCalculator.Evaluate(Book, State.SelectedMonth, State.Today);
+        return true;
+    }
+
+    protected override void OnParametersSet() => usages = BudgetCalculator.Evaluate(Book, State.SelectedMonth, State.Today);
+
+    private async Task SetLimitAsync(Category category, string? text)
+    {
+        error = null;
+        decimal? limit = null;
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            if (!Format.TryParseAmount(text, out var value))
+            {
+                error = $"„{text}“ není platná částka.";
+                return;
+            }
+
+            limit = value;
+        }
+
+        try
+        {
+            await State.UpdateAsync(b => b.SetBudget(category.Id, limit));
+        }
+        catch (BudgetValidationException e)
+        {
+            error = e.Message;
+        }
+    }
+}

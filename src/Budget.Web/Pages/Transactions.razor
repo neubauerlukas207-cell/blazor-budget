@@ -1,0 +1,248 @@
+@page "/transakce"
+@inherits StateComponent
+
+<PageTitle>Transakce · Rozpočet</PageTitle>
+
+<header class="page-head">
+    <h1>Transakce</h1>
+    <MonthPicker />
+</header>
+
+<section class="card">
+    <h2>@(editingId is null ? "Nová transakce" : "Upravit transakci")</h2>
+    <form class="form-grid" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+        <label>
+            Datum
+            <input type="date" @bind="form.Date" @bind:format="yyyy-MM-dd" required />
+        </label>
+        <label>
+            Typ
+            <select @bind="form.Kind" @bind:after="KindChanged">
+                <option value="@EntryKind.Expense">Výdaj</option>
+                <option value="@EntryKind.Income">Příjem</option>
+            </select>
+        </label>
+        <label>
+            Kategorie
+            <select @bind="form.CategoryId" id="tx-category">
+                @foreach (var c in Book.Categories.Where(c => c.Kind == form.Kind).OrderBy(c => c.Name, StringComparer.CurrentCulture))
+                {
+                    <option value="@c.Id">@c.Name</option>
+                }
+            </select>
+        </label>
+        <label>
+            Částka (Kč)
+            <input id="tx-amount" inputmode="decimal" placeholder="např. 349,90" @bind="form.Amount" />
+        </label>
+        <label class="wide">
+            Poznámka
+            <input id="tx-note" maxlength="200" @bind="form.Note" />
+        </label>
+        <div class="form-actions">
+            <button type="submit" class="primary">@(editingId is null ? "Přidat" : "Uložit změny")</button>
+            @if (editingId is not null)
+            {
+                <button type="button" @onclick="CancelEdit">Zrušit</button>
+            }
+        </div>
+        @if (error is not null)
+        {
+            <p class="form-error" role="alert">@error</p>
+        }
+    </form>
+</section>
+
+<section class="card">
+    <div class="toolbar">
+        <h2>@Format.Month(State.SelectedMonth)</h2>
+        <select @bind="filterKind" aria-label="Filtr typu">
+            <option value="">Vše</option>
+            <option value="@EntryKind.Expense">Výdaje</option>
+            <option value="@EntryKind.Income">Příjmy</option>
+        </select>
+        <select @bind="filterCategory" aria-label="Filtr kategorie">
+            <option value="">Všechny kategorie</option>
+            @foreach (var c in Book.Categories.OrderBy(c => c.Name, StringComparer.CurrentCulture))
+            {
+                <option value="@c.Id">@c.Name</option>
+            }
+        </select>
+        <input type="search" placeholder="Hledat v poznámce" aria-label="Hledat" @bind="search" @bind:event="oninput" />
+    </div>
+
+    @{
+        var rows = Filtered().ToList();
+    }
+    @if (rows.Count == 0)
+    {
+        <p class="empty">Žádné transakce.</p>
+    }
+    else
+    {
+        <table class="table transactions">
+            <thead>
+                <tr><th>Datum</th><th>Kategorie</th><th>Poznámka</th><th class="num">Částka</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var t in rows)
+                {
+                    var category = Book.FindCategory(t.CategoryId);
+                    <tr>
+                        <td class="date">@Format.Date(t.Date)</td>
+                        <td><span class="swatch" style="background:@category?.Color"></span>@category?.Name</td>
+                        <td>
+                            @t.Note
+                            @if (t.RecurringId is not null)
+                            {
+                                <span class="tag" title="Vytvořeno z opakované platby">opakovaná</span>
+                            }
+                        </td>
+                        <td class="num amount @(t.Kind == EntryKind.Income ? "income" : "expense")">@Format.Signed(t.Amount, t.Kind)</td>
+                        <td class="actions">
+                            <button type="button" class="link-button" @onclick="() => Edit(t)">upravit</button>
+                            <button type="button" class="link-button danger" aria-label="Smazat @t.Note" @onclick="() => DeleteAsync(t.Id)">smazat</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr><td colspan="3">@rows.Count transakcí</td><td class="num">@Format.Money(rows.Sum(r => r.Signed))</td><td></td></tr>
+            </tfoot>
+        </table>
+    }
+</section>
+
+@code {
+    private sealed class FormModel
+    {
+        public DateOnly Date { get; set; }
+        public EntryKind Kind { get; set; } = EntryKind.Expense;
+        public string CategoryId { get; set; } = "";
+
+        public Guid CategoryGuid => Guid.TryParse(CategoryId, out var id) ? id : Guid.Empty;
+        public string Amount { get; set; } = "";
+        public string Note { get; set; } = "";
+    }
+
+    private FormModel form = new();
+    private Guid? editingId;
+    private string? error;
+    private string filterKind = "";
+    private string filterCategory = "";
+    private string search = "";
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        ResetForm();
+    }
+
+    private void ResetForm()
+    {
+        var today = State.Today;
+        var month = State.SelectedMonth;
+        form = new FormModel { Date = month.Contains(today) ? today : month.FirstDay, Kind = form.Kind };
+        KindChanged();
+        editingId = null;
+    }
+
+    private void KindChanged()
+    {
+        if (Book.FindCategory(form.CategoryGuid)?.Kind != form.Kind)
+        {
+            form.CategoryId = Book.Categories.Where(c => c.Kind == form.Kind)
+                .OrderBy(c => c.Name, StringComparer.CurrentCulture)
+                .Select(c => c.Id.ToString())
+                .FirstOrDefault() ?? "";
+        }
+    }
+
+    private IEnumerable<Transaction> Filtered()
+    {
+        var query = Book.InMonth(State.SelectedMonth);
+        if (Enum.TryParse<EntryKind>(filterKind, out var kind))
+        {
+            query = query.Where(t => t.Kind == kind);
+        }
+
+        if (Guid.TryParse(filterCategory, out var categoryId))
+        {
+            query = query.Where(t => t.CategoryId == categoryId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            query = query.Where(t => t.Note.Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase));
+        }
+
+        return query.OrderByDescending(t => t.Date).ThenBy(t => t.Note, StringComparer.CurrentCulture);
+    }
+
+    private async Task SaveAsync()
+    {
+        error = null;
+        if (!Format.TryParseAmount(form.Amount, out var amount))
+        {
+            error = "Zadej částku, třeba 349,90.";
+            return;
+        }
+
+        try
+        {
+            if (editingId is { } id)
+            {
+                var original = Book.Transactions.First(t => t.Id == id);
+                await State.UpdateAsync(b => b.UpdateTransaction(original with
+                {
+                    Date = form.Date,
+                    Amount = amount,
+                    CategoryId = form.CategoryGuid,
+                    Note = form.Note,
+                }));
+            }
+            else
+            {
+                await State.UpdateAsync(b => b.AddTransaction(form.Date, amount, form.CategoryGuid, form.Note));
+            }
+
+            var keepDate = form.Date;
+            ResetForm();
+            form.Date = keepDate;
+        }
+        catch (BudgetValidationException e)
+        {
+            error = e.Message;
+        }
+    }
+
+    private void Edit(Transaction t)
+    {
+        editingId = t.Id;
+        error = null;
+        form = new FormModel
+        {
+            Date = t.Date,
+            Kind = t.Kind,
+            CategoryId = t.CategoryId.ToString(),
+            Amount = t.Amount.ToString("0.00", Format.Czech),
+            Note = t.Note,
+        };
+    }
+
+    private void CancelEdit()
+    {
+        error = null;
+        ResetForm();
+    }
+
+    private Task DeleteAsync(Guid id)
+    {
+        if (editingId == id)
+        {
+            ResetForm();
+        }
+
+        return State.UpdateAsync(b => b.RemoveTransaction(id));
+    }
+}

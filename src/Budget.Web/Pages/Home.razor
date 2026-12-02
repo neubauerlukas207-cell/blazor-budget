@@ -1,0 +1,117 @@
+@page "/"
+@inherits StateComponent
+
+<PageTitle>Přehled · Rozpočet</PageTitle>
+
+<header class="page-head">
+    <h1>Přehled</h1>
+    <MonthPicker />
+</header>
+
+<section class="cards" aria-label="Souhrn měsíce">
+    <div class="stat">
+        <span class="stat-label">Příjmy</span>
+        <span class="stat-value income" data-testid="income">@Format.Money(summary.Income)</span>
+    </div>
+    <div class="stat">
+        <span class="stat-label">Výdaje</span>
+        <span class="stat-value expense" data-testid="expense">@Format.Money(summary.Expense)</span>
+    </div>
+    <div class="stat">
+        <span class="stat-label">Bilance</span>
+        <span class="stat-value @(summary.Balance >= 0 ? "income" : "expense")" data-testid="balance">@Format.Money(summary.Balance)</span>
+    </div>
+</section>
+
+@foreach (var u in usages.Where(u => u.Status == BudgetStatus.Exceeded))
+{
+    <div class="alert danger" role="alert">
+        Rozpočet <strong>@u.Category.Name</strong> je překročený o @Format.Money(-u.Remaining).
+    </div>
+}
+@foreach (var u in usages.Where(u => u.Status != BudgetStatus.Exceeded && u.ProjectedStatus == BudgetStatus.Exceeded))
+{
+    <div class="alert warning" role="status">
+        Rozpočet <strong>@u.Category.Name</strong> po plánovaných platbách přeteče (@Format.Money(u.Spent + u.Planned) z @Format.Money(u.Limit)).
+    </div>
+}
+
+<div class="grid-2">
+    <section class="card">
+        <h2>Výdaje podle kategorií</h2>
+        <DonutChart Slices="expenseSlices" Title="Výdaje podle kategorií" EmptyText="V tomto měsíci zatím žádné výdaje." />
+    </section>
+
+    <section class="card">
+        <h2>Rozpočty</h2>
+        @if (usages.Count == 0)
+        {
+            <p class="empty">Zatím nejsou nastavené žádné rozpočty. <a href="rozpocty">Nastavit</a></p>
+        }
+        else
+        {
+            @foreach (var u in usages)
+            {
+                <BudgetProgress Usage="u" />
+            }
+        }
+    </section>
+</div>
+
+<div class="grid-2">
+    <section class="card">
+        <h2>Posledních 6 měsíců</h2>
+        <BarChart Groups="history" SeriesNames="@(["Příjmy", "Výdaje"])" Title="Příjmy a výdaje za posledních 6 měsíců" />
+    </section>
+
+    <section class="card">
+        <h2>Ještě přijde tento měsíc</h2>
+        @if (upcoming.Count == 0)
+        {
+            <p class="empty">Žádné další opakované platby.</p>
+        }
+        else
+        {
+            <ul class="upcoming">
+                @foreach (var (payment, date) in upcoming)
+                {
+                    <li>
+                        <span class="date">@Format.Date(date)</span>
+                        <span>@payment.Name</span>
+                        <span class="amount @(payment.Kind == EntryKind.Income ? "income" : "expense")">@Format.Signed(payment.Amount, payment.Kind)</span>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+</div>
+
+@code {
+    private MonthSummary summary = new(default, 0, 0);
+    private IReadOnlyList<BudgetUsage> usages = [];
+    private IReadOnlyList<ChartSlice> expenseSlices = [];
+    private IReadOnlyList<BarGroup> history = [];
+    private List<(RecurringPayment, DateOnly)> upcoming = [];
+
+    protected override void OnParametersSet() => Recalculate();
+
+    protected override bool ShouldRender()
+    {
+        Recalculate();
+        return true;
+    }
+
+    private void Recalculate()
+    {
+        var month = State.SelectedMonth;
+        summary = BudgetCalculator.Summarize(Book, month);
+        usages = BudgetCalculator.Evaluate(Book, month, State.Today);
+        expenseSlices = BudgetCalculator.ByCategory(Book, month, EntryKind.Expense)
+            .Select(t => new ChartSlice(t.Category.Name, t.Total, t.Category.Color))
+            .ToList();
+        history = BudgetCalculator.History(Book, month, 6)
+            .Select(m => new BarGroup(Format.MonthShort(m.Month), [m.Income, m.Expense]))
+            .ToList();
+        upcoming = Book.UpcomingInMonth(month, State.Today).OrderBy(u => u.Date).Select(u => (u.Payment, u.Date)).ToList();
+    }
+}

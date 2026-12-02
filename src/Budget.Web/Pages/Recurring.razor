@@ -1,0 +1,118 @@
+@page "/opakovane"
+@inherits StateComponent
+
+<PageTitle>Opakované platby · Rozpočet</PageTitle>
+
+<header class="page-head">
+    <h1>Opakované platby</h1>
+</header>
+
+<section class="card">
+    <p class="hint">Platby se samy zapíšou jako transakce v den splatnosti. Platba 31. připadne v kratších měsících na poslední den a další měsíc zase na 31.</p>
+    @if (Book.Recurring.Count == 0)
+    {
+        <p class="empty">Žádné opakované platby.</p>
+    }
+    else
+    {
+        <table class="table recurring">
+            <thead>
+                <tr><th>Název</th><th>Kategorie</th><th>Opakování</th><th>Další platba</th><th class="num">Částka</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var r in Book.Recurring.OrderBy(r => r.Name, StringComparer.CurrentCulture))
+                {
+                    var category = Book.FindCategory(r.CategoryId);
+                    var next = Recurrence.NextOnOrAfter(r, State.Today.AddDays(1));
+                    <tr>
+                        <td>@r.Name</td>
+                        <td><span class="swatch" style="background:@category?.Color"></span>@category?.Name</td>
+                        <td>@Format.Frequency(r.Frequency, r.Interval) od @Format.Date(r.Start)@(r.End is { } end ? $" do {Format.Date(end)}" : "")</td>
+                        <td class="date">@(next is { } n ? Format.Date(n) : "ukončeno")</td>
+                        <td class="num amount @(r.Kind == EntryKind.Income ? "income" : "expense")">@Format.Signed(r.Amount, r.Kind)</td>
+                        <td class="actions"><button type="button" class="link-button danger" aria-label="Smazat @r.Name" @onclick="() => DeleteAsync(r.Id)">smazat</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</section>
+
+<section class="card">
+    <h2>Nová opakovaná platba</h2>
+    <form class="form-grid" @onsubmit="AddAsync" @onsubmit:preventDefault>
+        <label>Název <input id="rec-name" @bind="name" maxlength="80" /></label>
+        <label>
+            Kategorie
+            <select @bind="categoryId" id="rec-category">
+                @foreach (var c in Book.Categories.OrderBy(c => c.Kind).ThenBy(c => c.Name, StringComparer.CurrentCulture))
+                {
+                    <option value="@c.Id">@c.Name (@Format.Kind(c.Kind).ToLowerInvariant())</option>
+                }
+            </select>
+        </label>
+        <label>Částka (Kč) <input id="rec-amount" inputmode="decimal" @bind="amount" /></label>
+        <label>První platba <input id="rec-start" type="date" @bind="start" @bind:format="yyyy-MM-dd" /></label>
+        <label>
+            Opakování
+            <select @bind="frequency" id="rec-frequency">
+                <option value="@Frequency.Monthly">měsíčně</option>
+                <option value="@Frequency.Weekly">týdně</option>
+                <option value="@Frequency.Yearly">ročně</option>
+            </select>
+        </label>
+        <label>Každých <input type="number" min="1" max="52" @bind="interval" /></label>
+        <label>Konec (nepovinné) <input type="date" @bind="end" @bind:format="yyyy-MM-dd" /></label>
+        <div class="form-actions"><button type="submit" class="primary">Přidat</button></div>
+        @if (error is not null)
+        {
+            <p class="form-error" role="alert">@error</p>
+        }
+    </form>
+</section>
+
+@code {
+    private string name = "";
+    private string categoryId = "";
+    private string amount = "";
+    private DateOnly start;
+    private DateOnly? end;
+    private Frequency frequency = Frequency.Monthly;
+    private int interval = 1;
+    private string? error;
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        start = State.Today;
+        categoryId = Book.Categories.OrderBy(c => c.Kind).ThenBy(c => c.Name, StringComparer.CurrentCulture).FirstOrDefault()?.Id.ToString() ?? "";
+    }
+
+    private async Task AddAsync()
+    {
+        error = null;
+        if (!Format.TryParseAmount(amount, out var value))
+        {
+            error = "Zadej částku.";
+            return;
+        }
+
+        try
+        {
+            await State.UpdateAsync(b =>
+            {
+                b.AddRecurring(name, value, Guid.TryParse(categoryId, out var id) ? id : Guid.Empty, start, frequency, interval, end);
+                b.MaterializeRecurring(State.Today);
+            });
+            name = "";
+            amount = "";
+            end = null;
+        }
+        catch (BudgetValidationException e)
+        {
+            error = e.Message;
+        }
+    }
+
+    private Task DeleteAsync(Guid id) => State.UpdateAsync(b => b.RemoveRecurring(id));
+}
