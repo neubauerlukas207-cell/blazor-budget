@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  BASE_PATH: /blazor-budget/
+
+jobs:
+  build:
+    name: Formát, build, testy, publish
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - run: dotnet restore
+
+      - name: Kontrola formátování
+        run: dotnet format --verify-no-changes --no-restore --verbosity diagnostic
+
+      - run: dotnet build --configuration Release --no-restore
+
+      - name: Testy (xUnit + bUnit)
+        run: dotnet test --configuration Release --no-build --logger "console;verbosity=normal"
+
+      - name: Publish Blazor WebAssembly
+        run: dotnet publish src/Budget.Web --configuration Release --no-restore --output publish
+
+      - name: Úprava pro GitHub Pages (base href, 404.html, .nojekyll)
+        run: |
+          mkdir -p site
+          cp -r publish/wwwroot "site${BASE_PATH%/}"
+          bash tools/prepare-pages.sh "site${BASE_PATH%/}" "$BASE_PATH"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.x'
+          cache: npm
+          cache-dependency-path: tools/browser/package-lock.json
+
+      - name: Smoke test v prohlížeči
+        run: |
+          npm ci --prefix tools/browser
+          npx --prefix tools/browser playwright install --with-deps chromium
+          python3 -m http.server 8080 --directory site &
+          for i in $(seq 1 20); do curl -fs "http://localhost:8080${BASE_PATH}" > /dev/null && break; sleep 1; done
+          curl -fs "http://localhost:8080${BASE_PATH}" | grep -q "<base href=\"${BASE_PATH}\" />"
+          curl -fsI "http://localhost:8080${BASE_PATH}_framework/blazor.webassembly.js" | grep -q "200"
+          node tools/browser/smoke.mjs "http://localhost:8080${BASE_PATH}"
+
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: site${{ env.BASE_PATH }}
+
+  deploy:
+    name: Nasazení na GitHub Pages
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+
+      - name: Ověření živého dema
+        run: |
+          url="${{ steps.deployment.outputs.page_url }}"
+          for i in $(seq 1 20); do
+            if curl -fs "$url" | grep -q "<base href=\"${BASE_PATH}\" />"; then
+              # hluboký odkaz vrací 404.html se stejnou aplikací
+              curl -s "${url}rozpocty" | grep -q "_framework/blazor.webassembly.js"
+              curl -fsI "${url}_framework/blazor.webassembly.js" | grep -q "200"
+              echo "demo běží: $url"
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "demo neodpovídá: $url" && exit 1

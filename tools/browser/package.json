@@ -1,0 +1,13 @@
+{
+  "name": "blazor-budget-browser-tools",
+  "private": true,
+  "description": "Smoke test publikované aplikace v prohlížeči a screenshot do README",
+  "type": "module",
+  "scripts": {
+    "smoke": "node smoke.mjs",
+    "screenshot": "node smoke.mjs https://neubauerlukas207-cell.github.io/blazor-budget/ ../../docs/screenshot.png"
+  },
+  "dependencies": {
+    "playwright": "1.65.2"
+  }
+}
