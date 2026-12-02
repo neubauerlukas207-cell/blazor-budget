@@ -124,15 +124,26 @@ public static class TransactionCsv
     public static bool TryParseAmount(string text, out decimal amount)
     {
         amount = 0;
+        var trimmed = text.Trim();
+        foreach (var currency in Currencies)
+        {
+            if (trimmed.EndsWith(currency, StringComparison.OrdinalIgnoreCase))
+            {
+                trimmed = trimmed[..^currency.Length];
+                break;
+            }
+        }
+
         var s = new StringBuilder();
-        foreach (var c in text.Trim())
+        foreach (var c in trimmed)
         {
             if (char.IsDigit(c) || c is ',' or '.' or '-' or '+' or '−')
             {
                 s.Append(c == '−' ? '-' : c);
             }
-            else if (!char.IsWhiteSpace(c) && c != '\'' && !char.IsLetter(c))
+            else if (!char.IsWhiteSpace(c) && c != '\'')
             {
+                // mezery, nezlomitelné mezery a apostrof oddělují tisíce; cokoli jiného je chyba
                 return false;
             }
         }

@@ -195,7 +195,8 @@ public static class CsvCodec
 
     public static string Escape(string value, char separator = ';')
     {
-        var needsQuotes = value.Length > 0 && (value[0] == ' ' || value[^1] == ' ')
+        // okrajové bílé znaky by čtení u neuvozovaného pole ořízlo
+        var needsQuotes = value.Length > 0 && (char.IsWhiteSpace(value[0]) || char.IsWhiteSpace(value[^1]))
             || value.AsSpan().IndexOfAny([separator, '"', '\r', '\n']) >= 0;
         return needsQuotes ? $"\"{value.Replace("\"", "\"\"")}\"" : value;
     }
